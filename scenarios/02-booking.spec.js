@@ -530,10 +530,22 @@ if (targetedFlights.length > 0) {
         expect(routeFlights.length).toBeGreaterThan(0);
         saveFlights(routeFlights, { merge: true });
 
+        const effectiveBookingMode = String(process.env.PW_BOOKING_MODE || env.bookingMode || 'sample').trim();
+        const effectiveMaxBookings =
+          process.env.PW_MAX_BOOKINGS_PER_ROUTE !== undefined &&
+          process.env.PW_MAX_BOOKINGS_PER_ROUTE !== ''
+            ? Number(process.env.PW_MAX_BOOKINGS_PER_ROUTE)
+            : env.maxBookingsPerRoute;
+
         const indices = resultsPage.pickFlightIndices(routeFlights, {
-          mode: env.bookingMode,
-          maxCount: env.maxBookingsPerRoute,
+          mode: effectiveBookingMode,
+          maxCount: effectiveMaxBookings,
         });
+
+        test.setTimeout(Math.max(180_000, (indices.length + 1) * 180_000));
+        console.log(
+          `[Booking] Mode="${effectiveBookingMode}" selected ${indices.length} of ${routeFlights.length} flights on ${route.from}-${route.to}`
+        );
 
         const checkpoint = loadCheckpoint();
         let passedCount = 0;
@@ -543,7 +555,7 @@ if (targetedFlights.length > 0) {
           let flight = routeFlights[flightIdx];
           const cpKey = `${route.id}|${dateInfo.iso}|${flight.airlineCode}|${flight.flightNumber}|${flight.offerKey || flightIdx}`;
 
-          if (env.bookingMode === 'all' && checkpoint[cpKey]?.status === 'PASSED') {
+          if (effectiveBookingMode === 'all' && checkpoint[cpKey]?.status === 'PASSED') {
             console.log(`[Booking] Skipping already-passed checkpoint: ${cpKey}`);
             passedCount++;
             continue;
@@ -565,7 +577,25 @@ if (targetedFlights.length > 0) {
               apiSniffer,
               travelportOnly: env.travelportOnly,
             });
-            const reMatch = resultsPage.findMatchingFlightIndex(freshFlights, flight);
+            let reMatch = resultsPage.findMatchingFlightIndex(freshFlights, flight);
+            if (!reMatch && effectiveBookingMode === 'unique') {
+              const targetAirline = String(flight.airlineName || flight.airlineCode || '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+              const targetStops = Number.isFinite(Number(flight.stops)) ? Number(flight.stops) : 0;
+              const altIdx = freshFlights.findIndex((f) => {
+                const a = String(f.airlineName || f.airlineCode || '')
+                  .replace(/\s+/g, ' ')
+                  .trim()
+                  .toLowerCase();
+                const s = Number.isFinite(Number(f.stops)) ? Number(f.stops) : 0;
+                return a === targetAirline && s === targetStops;
+              });
+              if (altIdx !== -1) {
+                reMatch = { index: altIdx, flight: freshFlights[altIdx], matchType: 'airline-stops' };
+              }
+            }
             if (reMatch) {
               flight = reMatch.flight;
               flightIdx = reMatch.index;

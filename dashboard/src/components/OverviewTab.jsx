@@ -169,6 +169,15 @@ export default function OverviewTab({
           </button>
           <button
             type="button"
+            className="btn btn-primary"
+            disabled={runState.running}
+            title="Test 1 flight for every unique Airline + Stops combination across enabled routes"
+            onClick={() => onStartRun('bulk-unique', headed, workers)}
+          >
+            Bulk Unique Test (Airline + Stops)
+          </button>
+          <button
+            type="button"
             className="btn"
             disabled={runState.running}
             onClick={() => onStartRun('seatmap', headed, workers)}

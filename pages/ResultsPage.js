@@ -98,12 +98,31 @@ class ResultsPage {
    * Pick indices of flights to test according to bookingMode:
    * - "sample": first N flights (up to maxCount)
    * - "smart": 1 flight per unique airline
+   * - "unique": 1 flight per unique Airline + Stops combination
    * - "all": every flight
    */
   pickFlightIndices(flights, { mode = 'sample', maxCount = 1 } = {}) {
     if (!flights.length) return [];
     if (mode === 'all') {
       return flights.map((_, idx) => idx);
+    }
+    if (mode === 'unique') {
+      const seenPairs = new Set();
+      const indices = [];
+      for (let i = 0; i < flights.length; i++) {
+        const f = flights[i] || {};
+        const airlineKey = String(f.airlineName || f.airlineCode || `idx_${i}`)
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toLowerCase();
+        const stopsKey = Number.isFinite(Number(f.stops)) ? Number(f.stops) : 0;
+        const key = `${airlineKey}|${stopsKey}`;
+        if (!seenPairs.has(key)) {
+          seenPairs.add(key);
+          indices.push(i);
+        }
+      }
+      return maxCount > 0 ? indices.slice(0, maxCount) : indices;
     }
     if (mode === 'smart') {
       const seenAirlines = new Set();

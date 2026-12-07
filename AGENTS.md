@@ -104,8 +104,8 @@ script/
 | `searchRetries` | number | Auto-retries when `/search/flights` fails (`3`) |
 | `bookingTimeoutMs` | number | Max wait for booking & ticket actions (`90000`) |
 | `travelportOnly` | boolean | Filters `provider`/`flight_name` containing `"travelport"` |
-| `bookingMode` | `"sample" \| "smart" \| "all"` | `sample`: first `N`; `smart`: 1 per unique airline; `all`: every flight with checkpoint resume |
-| `maxBookingsPerRoute` | number | Limit in `sample`/`smart` (`0` = unlimited in `smart`) |
+| `bookingMode` | `"sample" \| "smart" \| "unique" \| "all"` | `sample`: first `N`; `smart`: 1 per unique airline; `unique`: 1 per unique Airline + Stops; `all`: every flight with checkpoint resume |
+| `maxBookingsPerRoute` | number | Limit in `sample`/`smart`/`unique` (`0` = unlimited in `smart`/`unique`) |
 | `selectSeat` | boolean | Run `SeatMapPage.openAndSelectSeat()` during booking |
 | `selectBaggage` | boolean | Run `BaggagePage.openAndSelectBaggage()` during booking |
 | `generateTicket` | boolean | Click `Generate Ticket` after PNR creation |
@@ -251,7 +251,7 @@ Array of route objects:
   - `GET /api/screenshots/:flightFolder/:subFolder/:filename` (+ 2-segment & 1-segment image routes)
 - **Test Runner**:
   - `GET /api/runs/status`, `GET /api/runs/stream` (SSE: `snapshot`, `started`, `log`, `finished`)
-  - `POST /api/runs/start` (`scenario`: `collect | booking | targeted | seatmap | baggage | all`, `headed`, `workers`, `targetFlights`)
+  - `POST /api/runs/start` (`scenario`: `collect | booking | bulk-unique | targeted | seatmap | baggage | all`, `headed`, `workers`, `targetFlights`)
   - `POST /api/runs/stop` (`taskkill /T /F` on Windows)
 
 ### UI Wording & UX Convention
@@ -267,6 +267,7 @@ Array of route objects:
 - `npm run dashboard:build` — Rebuild React UI into `dashboard/dist/`
 - `npm run collect` — Run `01-collect-flights.spec.js`
 - `npm run test:booking` — Run `02-booking.spec.js`
+- `npm run test:bulk-unique` — Run `02-booking.spec.js` with `PW_BOOKING_MODE=unique` and unlimited per route (`Airline + Stops`)
 - `npm run test:seatmap` — Run `03-seatmap.spec.js`
 - `npm run test:baggage` — Run `04-baggage.spec.js`
 - `npm run test:all` — Run all Playwright specs

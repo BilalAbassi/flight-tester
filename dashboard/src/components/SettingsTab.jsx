@@ -151,6 +151,7 @@ export default function SettingsTab({
               >
                 <option value="sample">Quick test (first few flights)</option>
                 <option value="smart">1 flight per airline (recommended)</option>
+                <option value="unique">Bulk unique (1 per airline + stops)</option>
                 <option value="all">Every flight (full scan)</option>
               </select>
             </div>
