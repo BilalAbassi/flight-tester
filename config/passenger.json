@@ -1,0 +1,19 @@
+{
+  "title": "Mr",
+  "firstName": "Test",
+  "lastName": "Traveler",
+  "email": "testingupright@yopmail.com",
+  "phone": "+923001234567",
+  "dob": {
+    "year": 1990,
+    "monthShort": "May",
+    "day": 15
+  },
+  "passportNumber": "AB1234567",
+  "passportExpiry": {
+    "year": 2030,
+    "monthShort": "May",
+    "day": 15
+  },
+  "country": "Pakistan"
+}

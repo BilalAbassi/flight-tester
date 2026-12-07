@@ -1,0 +1,24 @@
+{
+  "name": "tripplannerpk-flight-tests",
+  "version": "1.0.0",
+  "description": "Modular Playwright automation suite for TripPlanner.pk Travelport flight testing",
+  "private": true,
+  "scripts": {
+    "collect": "npx playwright test scenarios/01-collect-flights.spec.js",
+    "test:booking": "npx playwright test scenarios/02-booking.spec.js",
+    "test:seatmap": "npx playwright test scenarios/03-seatmap.spec.js",
+    "test:baggage": "npx playwright test scenarios/04-baggage.spec.js",
+    "test:all": "npx playwright test",
+    "report": "npx playwright show-report reports/html-report",
+    "dashboard:install": "npm --prefix dashboard install",
+    "dashboard:build": "npm --prefix dashboard run build",
+    "dashboard": "npm --prefix dashboard run dev:api",
+    "dashboard:once": "node dashboard/server.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

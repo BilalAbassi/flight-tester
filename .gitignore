@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+dashboard/node_modules/
+
+# Build output
+dashboard/dist/
+
+# Generated test outputs & runtime data
+reports/
+data/
+test-results/
+playwright-report/
+
+# Environment & logs
+.env
+.env.*
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "isb-dxb",
+    "name": "Islamabad to Dubai (One Way, 1 Adult)",
+    "enabled": true,
+    "tripType": "oneway",
+    "from": "ISB",
+    "fromQuery": "Islamabad",
+    "to": "DXB",
+    "toQuery": "Dubai",
+    "departInDays": 3,
+    "adults": 1,
+    "children": 0,
+    "infants": 0
+  },
+  {
+    "id": "isb-lhr",
+    "name": "Islamabad to London Heathrow (One Way, 1 Adult)",
+    "enabled": false,
+    "tripType": "oneway",
+    "from": "ISB",
+    "fromQuery": "Islamabad",
+    "to": "LHR",
+    "toQuery": "London",
+    "departInDays": 32,
+    "adults": 1,
+    "children": 0,
+    "infants": 0
+  },
+  {
+    "id": "isb-jed",
+    "name": "Islamabad to Jeddah (One Way, 1 Adult)",
+    "enabled": false,
+    "tripType": "oneway",
+    "from": "ISB",
+    "fromQuery": "Islamabad",
+    "to": "JED",
+    "toQuery": "Jeddah",
+    "departInDays": 38,
+    "adults": 1,
+    "children": 0,
+    "infants": 0
+  },
+  {
+    "id": "isb-doh",
+    "name": "Islamabad to Doha (One Way, 1 Adult)",
+    "enabled": false,
+    "tripType": "oneway",
+    "from": "ISB",
+    "fromQuery": "Islamabad",
+    "to": "DOH",
+    "toQuery": "Doha",
+    "departInDays": 42,
+    "adults": 1,
+    "children": 0,
+    "infants": 0
+  }
+]
