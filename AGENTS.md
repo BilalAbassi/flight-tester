@@ -7,9 +7,9 @@
 
 ## 1. Project Purpose & Runtime Architecture
 
-- **Goal**: Zero-AI-token Playwright E2E test suite + local React/Express dashboard for testing **Travelport GDS international flights** (currently **One-Way, 1 Adult**) on the user's local **TripPlanner.pk** web app.
-- **Target Web App**: `http://localhost:3000` (Next.js frontend, App Router + Server Actions).
-- **Backend REST API**: `http://localhost/umrahfuras.com/restfull-api/` (called by the browser).
+- **Goal**: Zero-AI-token Playwright E2E test suite + local React/Express dashboard for testing **Travelport GDS international flights** (currently **One-Way, 1 Adult**) on the live **TripPlanner.pk** web app.
+- **Target Web App**: `https://tripplannerpk.com` (Next.js frontend, App Router + Server Actions).
+- **Backend REST API**: `/restfull-api/` (called by the browser against the TripPlanner.pk backend).
 - **Control Dashboard**: `http://localhost:4000` (standalone Express + Vite/React app inside `dashboard/`). Never run the dashboard on `:3000`.
 - **Module Systems**:
   - Root project (`scenarios/`, `pages/`, `utils/`): **CommonJS** (`require` / `module.exports`).
@@ -99,7 +99,7 @@ script/
 ### `config/env.json`
 | Key | Type | Purpose |
 |---|---|---|
-| `baseUrl` | string | Target app URL (`"http://localhost:3000"`) |
+| `baseUrl` | string | Target app URL (`"https://tripplannerpk.com"`) |
 | `searchTimeoutMs` | number | Max wait per search attempt (`60000`) |
 | `searchRetries` | number | Auto-retries when `/search/flights` fails (`3`) |
 | `bookingTimeoutMs` | number | Max wait for booking & ticket actions (`90000`) |

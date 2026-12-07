@@ -1,13 +1,13 @@
 # TripPlanner.pk Flight Automation Flow & Recorded Steps
 
-Recorded from live inspection and execution against `http://localhost:3000/`.
+Recorded from live inspection and execution against `https://tripplannerpk.com/`.
 
 ---
 
 ## 1. End-to-End Flight Flow (1 Adult, One Way)
 
-### Step 1: Search Bar on Results Page (`http://localhost:3000/flight-search-result`)
-Tests open `http://localhost:3000/flight-search-result` directly and use its search bar (identified by `input[placeholder="Enter Departure Airport"]` and its ancestor container holding `Departure Date` and `Search`):
+### Step 1: Search Bar on Results Page (`https://tripplannerpk.com/flight-search-result`)
+Tests open `https://tripplannerpk.com/flight-search-result` directly and use its search bar (identified by `input[placeholder="Enter Departure Airport"]` and its ancestor container holding `Departure Date` and `Search`):
 
 1. **Trip Type**: Defaults to `One way` (`div:has(> p:text-is("Trip")) button`).
 2. **Travelers**: Defaults to `ADT 1, CHD 0, INF 0` (`div:has(> p:text-is("Travelers")) button`).
@@ -27,7 +27,7 @@ Tests open `http://localhost:3000/flight-search-result` directly and use its sea
 ---
 
 ### Step 2: Flight Search Results (`/flight-search-result`)
-- **Backend API**: `POST http://localhost/umrahfuras.com/restfull-api/search/flights`
+- **Backend API**: `POST /restfull-api/search/flights`
   - Request: `{ "adults": 1, "child": 0, "infant": 0, "type": 0, "segments": [{ "date": "YYYY-MM-DD", "departure": "ISB", "arrival": "DXB" }] }`
   - Response: `{ success: true, count: <N>, data: [ ... ] }` where Travelport itineraries have `provider: "travelport"`.
   - **Known Test Environment Quirk**: The backend occasionally returns `400 {"success": false, "message": "Error in flight search"}` and the UI displays `Failed to fetch flights`. `ResultsPage.waitForResults()` automatically retries by clicking `Search` again (up to `env.searchRetries` times).

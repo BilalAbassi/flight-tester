@@ -14,7 +14,7 @@ module.exports = defineConfig({
     ['html', { outputFolder: 'reports/html-report', open: 'never' }],
   ],
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL: 'https://tripplannerpk.com',
     viewport: { width: 1440, height: 900 },
     actionTimeout: 30_000,
     navigationTimeout: 60_000,

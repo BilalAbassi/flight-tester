@@ -186,6 +186,9 @@ app.put('/api/config/env', (req, res) => {
   }
   const current = readJsonSafe(path.join(CONFIG_DIR, 'env.json'), {});
   const next = { ...current, ...req.body };
+  if (typeof next.baseUrl === 'string') {
+    next.baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
+  }
   writeJsonAtomic(path.join(CONFIG_DIR, 'env.json'), next);
   res.json({ ok: true, env: next });
 });

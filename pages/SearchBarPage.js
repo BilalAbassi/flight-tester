@@ -19,8 +19,9 @@ class SearchBarPage {
     this.searchButton = this.searchBar.locator('button:text-is("Search")').first();
   }
 
-  async goto(baseUrl = 'http://localhost:3000') {
-    await this.page.goto(`${baseUrl}/flight-search-result`, {
+  async goto(baseUrl = 'https://tripplannerpk.com') {
+    const normalizedBase = String(baseUrl || 'https://tripplannerpk.com').replace(/\/+$/, '');
+    await this.page.goto(`${normalizedBase}/flight-search-result`, {
       waitUntil: 'domcontentloaded',
       timeout: 60000,
     });

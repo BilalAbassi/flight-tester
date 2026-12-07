@@ -221,7 +221,7 @@ export default function App() {
           <div className="brand-badge">TP</div>
           <div>
             <h1>TripPlanner.pk Flight Tester</h1>
-            <p>Website: {env.baseUrl || 'http://localhost:3000'}</p>
+            <p>Website: {env.baseUrl || 'https://tripplannerpk.com'}</p>
           </div>
         </div>
         <div className="topbar-right">
