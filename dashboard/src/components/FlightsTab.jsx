@@ -38,6 +38,7 @@ export default function FlightsTab({
   const [sortBy, setSortBy] = useState('price-asc');
   const [expandedKey, setExpandedKey] = useState(null);
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
+  const [uniqueOnly, setUniqueOnly] = useState(false);
   const [headed, setHeaded] = useState(true);
   const [busyDelete, setBusyDelete] = useState(false);
 
@@ -84,13 +85,34 @@ export default function FlightsTab({
     });
   }, [indexedFlights, search, routeFilter, airlineFilter, stopsFilter, sortBy]);
 
+  const uniqueFilteredFlights = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    for (const f of filtered) {
+      const routeKey = String(f.route || '').trim().toLowerCase();
+      const airlineKey = String(f.airlineName || f.airlineCode || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+      const stopsKey = Number.isFinite(Number(f.stops)) ? Number(f.stops) : 0;
+      const key = `${routeKey}|${airlineKey}|${stopsKey}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(f);
+      }
+    }
+    return out;
+  }, [filtered]);
+
+  const displayedFlights = uniqueOnly ? uniqueFilteredFlights : filtered;
+
   const selectedFlights = useMemo(
     () => indexedFlights.filter((f) => selectedKeys.has(flightKey(f))),
     [indexedFlights, selectedKeys]
   );
 
   const allFilteredSelected =
-    filtered.length > 0 && filtered.every((f) => selectedKeys.has(flightKey(f)));
+    displayedFlights.length > 0 && displayedFlights.every((f) => selectedKeys.has(flightKey(f)));
 
   function toggleOne(f) {
     const key = flightKey(f);
@@ -106,9 +128,9 @@ export default function FlightsTab({
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       if (allFilteredSelected) {
-        filtered.forEach((f) => next.delete(flightKey(f)));
+        displayedFlights.forEach((f) => next.delete(flightKey(f)));
       } else {
-        filtered.forEach((f) => next.add(flightKey(f)));
+        displayedFlights.forEach((f) => next.add(flightKey(f)));
       }
       return next;
     });
@@ -133,16 +155,29 @@ export default function FlightsTab({
   }
 
   function handleRunFiltered() {
-    if (!onTestFlights || runState?.running || filtered.length === 0) return;
+    if (!onTestFlights || runState?.running || displayedFlights.length === 0) return;
     if (
-      filtered.length > 3 &&
+      displayedFlights.length > 3 &&
       !window.confirm(
-        `Test all ${filtered.length} shown flights one by one (fresh search, booking, ticket, and screenshots for each)?`
+        `Test all ${displayedFlights.length} shown flights one by one (fresh search, booking, ticket, and screenshots for each)?`
       )
     ) {
       return;
     }
-    onTestFlights(filtered.map(toTargetPayload), headed);
+    onTestFlights(displayedFlights.map(toTargetPayload), headed);
+  }
+
+  function handleRunUnique() {
+    if (!onTestFlights || runState?.running || uniqueFilteredFlights.length === 0) return;
+    if (
+      uniqueFilteredFlights.length > 3 &&
+      !window.confirm(
+        `Test ${uniqueFilteredFlights.length} unique flights (1 per Airline + Stops) one by one with fresh search, booking, ticket, and screenshots?`
+      )
+    ) {
+      return;
+    }
+    onTestFlights(uniqueFilteredFlights.map(toTargetPayload), headed);
   }
 
   async function handleDeleteOne(f) {
@@ -200,7 +235,7 @@ export default function FlightsTab({
   }
 
   function downloadJson() {
-    const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(displayedFlights, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -215,7 +250,7 @@ export default function FlightsTab({
     <div className="card">
       <div className="card-header">
         <div>
-          <h2 className="card-title">Saved Flights ({filtered.length} of {flights.length})</h2>
+          <h2 className="card-title">Saved Flights ({displayedFlights.length} of {flights.length})</h2>
           <p className="card-subtitle">
             Click <strong>Test Flight</strong> on any row, or tick boxes to test multiple flights one by one (each flight gets a fresh search).
             {updatedAt ? ` · Saved ${new Date(updatedAt).toLocaleString()}` : ''}
@@ -236,6 +271,15 @@ export default function FlightsTab({
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
+                disabled={uniqueFilteredFlights.length === 0 || isRunning}
+                title="Test 1 flight per unique Airline + Stops combination from the current list"
+                onClick={handleRunUnique}
+              >
+                Bulk Unique Test ({uniqueFilteredFlights.length})
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
                 disabled={selectedFlights.length === 0 || isRunning}
                 onClick={handleRunSelected}
               >
@@ -244,10 +288,10 @@ export default function FlightsTab({
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={filtered.length === 0 || isRunning}
+                disabled={displayedFlights.length === 0 || isRunning}
                 onClick={handleRunFiltered}
               >
-                Test All Shown ({filtered.length})
+                Test All Shown ({displayedFlights.length})
               </button>
               {selectedKeys.size > 0 && (
                 <>
@@ -282,7 +326,7 @@ export default function FlightsTab({
               Delete All
             </button>
           )}
-          <button className="btn btn-sm" onClick={downloadJson} disabled={!filtered.length}>
+          <button className="btn btn-sm" onClick={downloadJson} disabled={!displayedFlights.length}>
             Export JSON
           </button>
         </div>
@@ -334,25 +378,37 @@ export default function FlightsTab({
         </div>
       </div>
 
-      {airlineCounts.length > 0 && (
+      {(airlineCounts.length > 0 || filtered.length > 0) && (
         <div className="preset-row">
           <button
             type="button"
-            className={`chip ${airlineFilter === 'ALL' ? 'chip-active' : ''}`}
-            onClick={() => setAirlineFilter('ALL')}
+            className={`chip ${uniqueOnly ? 'chip-active' : ''}`}
+            onClick={() => setUniqueOnly((prev) => !prev)}
+            title="Show only 1 flight per unique Airline + Stops combination"
           >
-            All Airlines
+            Unique Only: Airline + Stops ({uniqueFilteredFlights.length})
           </button>
-          {airlineCounts.map(([name, count]) => (
-            <button
-              key={name}
-              type="button"
-              className={`chip ${airlineFilter === name ? 'chip-active' : ''}`}
-              onClick={() => setAirlineFilter(airlineFilter === name ? 'ALL' : name)}
-            >
-              {name} ({count})
-            </button>
-          ))}
+          {airlineCounts.length > 0 && (
+            <>
+              <button
+                type="button"
+                className={`chip ${airlineFilter === 'ALL' ? 'chip-active' : ''}`}
+                onClick={() => setAirlineFilter('ALL')}
+              >
+                All Airlines
+              </button>
+              {airlineCounts.map(([name, count]) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`chip ${airlineFilter === name ? 'chip-active' : ''}`}
+                  onClick={() => setAirlineFilter(airlineFilter === name ? 'ALL' : name)}
+                >
+                  {name} ({count})
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
 
@@ -381,7 +437,7 @@ export default function FlightsTab({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((f, idx) => {
+            {displayedFlights.map((f, idx) => {
               const rowKey = `${flightKey(f)}-${idx}`;
               const isOpen = expandedKey === rowKey;
               const isChecked = selectedKeys.has(flightKey(f));
@@ -479,7 +535,7 @@ export default function FlightsTab({
                 </React.Fragment>
               );
             })}
-            {filtered.length === 0 && (
+            {displayedFlights.length === 0 && (
               <tr>
                 <td colSpan={11} className="empty-state">
                   No flights match your search. Go to Home and click &ldquo;1. Find All Flights&rdquo; to load flights.

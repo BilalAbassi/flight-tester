@@ -31,6 +31,7 @@ const PORT = Number(process.env.PORT || 4000);
 const SCENARIO_MAP = {
   collect: ['test', 'scenarios/01-collect-flights.spec.js'],
   booking: ['test', 'scenarios/02-booking.spec.js'],
+  'bulk-unique': ['test', 'scenarios/02-booking.spec.js'],
   targeted: ['test', 'scenarios/02-booking.spec.js'],
   seatmap: ['test', 'scenarios/03-seatmap.spec.js'],
   baggage: ['test', 'scenarios/04-baggage.spec.js'],
@@ -978,6 +979,11 @@ app.post('/api/runs/start', (req, res) => {
     try {
       if (fs.existsSync(ACTIVE_TARGETS_FILE)) fs.unlinkSync(ACTIVE_TARGETS_FILE);
     } catch {}
+    if (scenario === 'bulk-unique') {
+      extraEnv.PW_BOOKING_MODE = 'unique';
+      extraEnv.PW_MAX_BOOKINGS_PER_ROUTE = '0';
+      displayScenario = 'bulk-unique (Airline + Stops)';
+    }
   }
 
   const args = [...SCENARIO_MAP[scenario]];
