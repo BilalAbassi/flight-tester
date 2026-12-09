@@ -12,6 +12,7 @@ const {
   writeFlightExcelReport,
 } = require('../utils/excelWriter.js');
 const { buildStepsFromRecord } = require('../utils/stepTimetable.js');
+const { fixMojibake } = require('../utils/textFix.js');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -199,6 +200,12 @@ app.put('/api/config/routes', (req, res) => {
     if (!r || typeof r !== 'object' || !r.from || !r.to) {
       return res.status(400).json({ error: 'Each route requires "from" and "to" airport codes' });
     }
+    if (String(r.tripType || '').toLowerCase() === 'multicity') {
+      const legs = Array.isArray(r.legs) ? r.legs : [];
+      if (legs.length < 2 || legs.length > 3 || legs.some((l) => !l || !l.from || !l.to)) {
+        return res.status(400).json({ error: 'A Multi City route needs 2 or 3 flights, each with a From and To airport' });
+      }
+    }
   }
   writeJsonAtomic(path.join(CONFIG_DIR, 'routes.json'), req.body);
   res.json({ ok: true, routes: req.body });
@@ -298,9 +305,12 @@ app.get('/api/reports/results', (_req, res) => {
   const checkpointPath = path.join(REPORTS_DIR, 'checkpoint.json');
   const results = readJsonSafe(resultsPath, []);
   const checkpoint = readJsonSafe(checkpointPath, {});
+  const rows = Array.isArray(results)
+    ? results.map((r) => (r && r.ApiError ? { ...r, ApiError: fixMojibake(r.ApiError) } : r))
+    : [];
   res.json({
-    total: Array.isArray(results) ? results.length : 0,
-    results: Array.isArray(results) ? results : [],
+    total: rows.length,
+    results: rows,
     checkpoint,
   });
 });

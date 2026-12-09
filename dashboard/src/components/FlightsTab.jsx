@@ -4,6 +4,28 @@ function flightKey(f) {
   return `${f.route || ''}|${f.departureDateIso || f.departureDate || ''}|${f.airlineCode || ''}|${f.flightNumber || ''}|${f.departureTime || ''}|${f.index ?? ''}`;
 }
 
+// Friendly provider names: "travelport" -> Travelport, "piaAirline" -> PIA, "airblue" / "airblue_airline" -> Airblue
+function providerLabel(provider) {
+  const p = String(provider || '').trim().toLowerCase();
+  if (!p || p === 'unknown') return 'Unknown';
+  if (p.includes('travelport')) return 'Travelport';
+  if (p.startsWith('pia') || p.includes('hitit')) return 'PIA';
+  if (p.includes('airblue')) return 'Airblue';
+  return p
+    .replace(/_airline$/, '')
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function providerBadgeClass(label) {
+  if (label === 'Travelport') return 'badge badge-blue';
+  if (label === 'PIA') return 'badge badge-green';
+  if (label === 'Airblue') return 'badge badge-amber';
+  return 'badge badge-gray';
+}
+
 function toTargetPayload(f) {
   return {
     routeId: f.routeId || '',
@@ -14,12 +36,31 @@ function toTargetPayload(f) {
     departureDate: f.departureDate || '',
     airlineName: f.airlineName || '',
     airlineCode: f.airlineCode || '',
+    provider: f.provider || '',
     flightNumber: f.flightNumber || '',
     departureTime: f.departureTime || '',
     stops: f.stops ?? 0,
     price: f.price ?? 0,
     currency: f.currency || 'PKR',
+    tripType: f.tripType || 'oneway',
+    legDates: Array.isArray(f.legDates) ? f.legDates : [],
+    returnDateIso: f.returnDateIso || '',
+    legs: Array.isArray(f.legs) ? f.legs.map((l) => ({ from: l.from, to: l.to, date: l.date })) : [],
   };
+}
+
+const TRIP_LABELS = { oneway: 'One Way', return: 'Round Trip', multicity: 'Multi City' };
+function tripLabel(f) {
+  return TRIP_LABELS[f.tripType] || 'One Way';
+}
+
+// Saved flights with more than one leg (round trip / multi city)
+function multiLegs(f) {
+  return Array.isArray(f.legs) && f.legs.length > 1 ? f.legs : null;
+}
+
+function stopsText(stops) {
+  return stops === 0 ? 'Non-stop' : `${stops} stop${stops > 1 ? 's' : ''}`;
 }
 
 export default function FlightsTab({
@@ -35,6 +76,7 @@ export default function FlightsTab({
   const [routeFilter, setRouteFilter] = useState('ALL');
   const [airlineFilter, setAirlineFilter] = useState('ALL');
   const [stopsFilter, setStopsFilter] = useState('ALL');
+  const [providerFilter, setProviderFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('price-asc');
   const [expandedKey, setExpandedKey] = useState(null);
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
@@ -56,6 +98,10 @@ export default function FlightsTab({
     }
     return Object.entries(map).sort((a, b) => b[1] - a[1]);
   }, [indexedFlights, routeFilter]);
+  const uniqueProviders = useMemo(
+    () => [...new Set(indexedFlights.map((f) => providerLabel(f.provider)))].sort(),
+    [indexedFlights]
+  );
   const uniqueAirlines = useMemo(
     () => [...new Set(indexedFlights.map((f) => f.airlineName).filter(Boolean))].sort(),
     [indexedFlights]
@@ -66,12 +112,13 @@ export default function FlightsTab({
     const list = indexedFlights.filter((f) => {
       if (routeFilter !== 'ALL' && f.route !== routeFilter) return false;
       if (airlineFilter !== 'ALL' && f.airlineName !== airlineFilter) return false;
+      if (providerFilter !== 'ALL' && providerLabel(f.provider) !== providerFilter) return false;
       if (stopsFilter !== 'ALL') {
         if (stopsFilter === '2+' && (f.stops ?? 0) < 2) return false;
         if (stopsFilter !== '2+' && String(f.stops ?? 0) !== stopsFilter) return false;
       }
       if (q) {
-        const hay = `${f.airlineName} ${f.flightNumber} ${f.route} ${f.fareFamily} ${f.provider}`.toLowerCase();
+        const hay = `${f.airlineName} ${f.flightNumber} ${f.route} ${f.fareFamily} ${f.provider} ${providerLabel(f.provider)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -83,7 +130,7 @@ export default function FlightsTab({
       if (sortBy === 'stops') return (a.stops || 0) - (b.stops || 0);
       return 0;
     });
-  }, [indexedFlights, search, routeFilter, airlineFilter, stopsFilter, sortBy]);
+  }, [indexedFlights, search, routeFilter, airlineFilter, providerFilter, stopsFilter, sortBy]);
 
   const uniqueFilteredFlights = useMemo(() => {
     const seen = new Set();
@@ -360,6 +407,15 @@ export default function FlightsTab({
           </select>
         </div>
         <div className="field">
+          <label>Provider</label>
+          <select value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)}>
+            <option value="ALL">All Providers</option>
+            {uniqueProviders.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
           <label>Stops</label>
           <select value={stopsFilter} onChange={(e) => setStopsFilter(e.target.value)}>
             <option value="ALL">Any Stops</option>
@@ -428,6 +484,7 @@ export default function FlightsTab({
               <th>Route</th>
               <th>Date</th>
               <th>Airline</th>
+              <th>Provider</th>
               <th>Flight #</th>
               <th>Time</th>
               <th>Stops</th>
@@ -453,20 +510,53 @@ export default function FlightsTab({
                       />
                     </td>
                     <td>{f.index ?? idx}</td>
-                    <td><strong>{f.route}</strong></td>
-                    <td>{f.departureDate}</td>
+                    <td>
+                      <strong>{f.route}</strong>
+                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{tripLabel(f)}</div>
+                    </td>
+                    <td>
+                      {multiLegs(f)
+                        ? multiLegs(f).map((l, li) => (
+                            <div key={li} style={{ whiteSpace: 'nowrap' }}>
+                              {l.departureDate || l.date}
+                            </div>
+                          ))
+                        : f.departureDate}
+                    </td>
                     <td>
                       <div><strong>{f.airlineName}</strong></div>
                     </td>
+                    <td>
+                      <span className={providerBadgeClass(providerLabel(f.provider))}>{providerLabel(f.provider)}</span>
+                    </td>
                     <td className="mono">{f.flightNumber}</td>
                     <td>
-                      <div>{f.departureTime} → {f.arrivalTime}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        {(f.segmentDurations || []).join(' + ')}
-                      </div>
+                      {multiLegs(f) ? (
+                        multiLegs(f).map((l, li) => (
+                          <div key={li} style={{ whiteSpace: 'nowrap' }}>
+                            <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{l.from}-{l.to}</span>{' '}
+                            {l.departureTime} → {l.arrivalTime}
+                          </div>
+                        ))
+                      ) : (
+                        <>
+                          <div>{f.departureTime} → {f.arrivalTime}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                            {(f.segmentDurations || []).join(' + ')}
+                          </div>
+                        </>
+                      )}
                     </td>
                     <td>
-                      {f.stops === 0 ? (
+                      {multiLegs(f) ? (
+                        multiLegs(f).map((l, li) => (
+                          <div key={li} style={{ marginBottom: 2 }}>
+                            <span className={l.stops === 0 ? 'badge badge-green' : 'badge badge-amber'}>
+                              {stopsText(l.stops || 0)}
+                            </span>
+                          </div>
+                        ))
+                      ) : f.stops === 0 ? (
                         <span className="badge badge-green">Non-stop</span>
                       ) : (
                         <span className="badge badge-amber">
@@ -513,7 +603,7 @@ export default function FlightsTab({
                   </tr>
                   {isOpen && (
                     <tr>
-                      <td colSpan={11} style={{ background: 'var(--surface-alt)' }}>
+                      <td colSpan={12} style={{ background: 'var(--surface-alt)' }}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12.5 }}>
                           <div><strong>Included Baggage:</strong> {f.baggage}</div>
                           <div><strong>Change Fee:</strong> {f.changePenalty ?? 'N/A'} {f.currency}</div>
@@ -537,7 +627,7 @@ export default function FlightsTab({
             })}
             {displayedFlights.length === 0 && (
               <tr>
-                <td colSpan={11} className="empty-state">
+                <td colSpan={12} className="empty-state">
                   No flights match your search. Go to Home and click &ldquo;1. Find All Flights&rdquo; to load flights.
                 </td>
               </tr>

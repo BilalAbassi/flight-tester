@@ -1,4 +1,6 @@
 const { normalizeApiFlights } = require('../utils/flightsStore');
+const { filterByProviders, describeSelection, providerKey } = require('../utils/providerFilter');
+const { normalizeTripType, routeLabel, getTripLegs } = require('../utils/tripHelper');
 
 class ResultsPage {
   /**
@@ -47,26 +49,60 @@ class ResultsPage {
   }
 
   /**
+   * The legs actually searched ({ from, to, date }), read from the last `/search/flights` request body
+   * (exact even when dates were overridden); falls back to the route config.
+   */
+  getSearchedLegs(apiSniffer, routeConfig, dateInfo) {
+    try {
+      const call = (apiSniffer.getAllCalls ? apiSniffer.getAllCalls() : [])
+        .filter((c) => String(c.url || '').includes('/search/flights') && c.requestBody)
+        .pop();
+      const body = call ? JSON.parse(call.requestBody) : null;
+      if (Array.isArray(body?.segments) && body.segments.length) {
+        return body.segments.map((s) => ({ from: s.departure, to: s.arrival, date: s.date }));
+      }
+    } catch {}
+    try {
+      return getTripLegs(routeConfig, { departureIso: dateInfo?.iso }).map((l) => ({
+        from: l.from,
+        to: l.to,
+        date: l.dateInfo.iso,
+      }));
+    } catch {
+      return [{ from: routeConfig.from, to: routeConfig.to, date: dateInfo?.iso || '' }];
+    }
+  }
+
+  /**
    * Extract ALL flights from the intercepted `/restfull-api/search/flights` response
    * (which returns the full Travelport result set regardless of UI pagination).
    * Falls back to scraping visible DOM cards if no API response was captured.
    */
-  async extractAllFlights({ routeConfig, dateInfo, apiSniffer, travelportOnly = true }) {
+  async extractAllFlights({ routeConfig, dateInfo, apiSniffer, providers = null, travelportOnly = false }) {
     const searchRes = apiSniffer.getLatestSuccessfulSearch();
     if (searchRes && Array.isArray(searchRes.json?.data)) {
-      let raw = searchRes.json.data;
-      if (travelportOnly) {
-        const tp = raw.filter((f) => String(f.provider || f.flight_name || '').toLowerCase().includes('travelport'));
-        if (tp.length > 0) {
-          raw = tp;
-        }
-      }
-      return normalizeApiFlights(raw, {
+      // Normalize the FULL list first so each flight's `index` is its real position on the
+      // results page (the UI renders every provider, e.g. Airblue, in API order). Filtering
+      // first would shift indices and click the wrong card.
+      let flights = normalizeApiFlights(searchRes.json.data, {
         routeId: routeConfig.id,
         origin: routeConfig.from,
         destination: routeConfig.to,
         departureDate: dateInfo.iso,
+        tripType: normalizeTripType(routeConfig.tripType),
+        routeLabel: routeLabel(routeConfig),
+        searchLegs: this.getSearchedLegs(apiSniffer, routeConfig, dateInfo),
       });
+      // `providers` = keys from Settings (travelport / pia / airblue); empty = every provider.
+      // Legacy callers may still pass `travelportOnly: true`.
+      const keys = Array.isArray(providers) ? providers : travelportOnly ? ['travelport'] : [];
+      const kept = filterByProviders(flights, keys);
+      if (keys.length > 0) {
+        console.log(
+          `[Providers] Testing only ${describeSelection(keys)}: ${kept.length} of ${flights.length} flights match on ${routeLabel(routeConfig)}.`
+        );
+      }
+      return kept;
     }
 
     // Fallback: scrape visible DOM flight cards
@@ -78,7 +114,8 @@ class ResultsPage {
       fallback.push({
         index: i,
         routeId: routeConfig.id,
-        route: `${routeConfig.from}-${routeConfig.to}`,
+        route: routeLabel(routeConfig),
+        tripType: normalizeTripType(routeConfig.tripType),
         origin: routeConfig.from,
         destination: routeConfig.to,
         departureDate: dateInfo.formatted,
@@ -165,7 +202,13 @@ class ResultsPage {
       return false;
     };
 
-    const flightNoMatches = (f) => Boolean(targetFlightNo) && norm(f.flightNumber) === targetFlightNo;
+    // The same flight (e.g. PK301) can be sold by several providers (PIA direct + Travelport):
+    // when the target has a provider, only match flights from that provider.
+    const targetProvider = target.provider ? providerKey(target.provider) : '';
+    const sameProvider = (f) => !targetProvider || targetProvider === 'unknown' || providerKey(f.provider) === targetProvider;
+
+    const flightNoMatches = (f) =>
+      Boolean(targetFlightNo) && norm(f.flightNumber) === targetFlightNo && sameProvider(f);
 
     const pickBestIndex = (candidateIndices) => {
       if (candidateIndices.length === 0) return -1;
@@ -211,7 +254,7 @@ class ResultsPage {
     // Priority 4: airline-only targeting when no flightNumber was specified
     if (!targetFlightNo && (targetAirlineName || targetAirlineCode)) {
       const p4 = freshFlights
-        .map((f, i) => (airlineMatches(f) ? i : -1))
+        .map((f, i) => (airlineMatches(f) && sameProvider(f) ? i : -1))
         .filter((i) => i !== -1);
       if (p4.length > 0) {
         const index = pickBestIndex(p4);
@@ -225,8 +268,11 @@ class ResultsPage {
   /**
    * Select a flight by its global 0-based index (handling 10-per-page UI pagination),
    * expand "View Fares", and click the first available "Select" button.
+   * `globalIndex` must be the flight's position on the results page (`flight.index`).
+   * When `expected` is given, the card's airline logo and departure time are checked first,
+   * and an error is thrown instead of booking a different flight.
    */
-  async selectFlightByIndex(globalIndex = 0) {
+  async selectFlightByIndex(globalIndex = 0, expected = null) {
     const pageSize = 10;
     const targetPage = Math.floor(globalIndex / pageSize) + 1;
     const indexOnPage = globalIndex % pageSize;
@@ -241,17 +287,55 @@ class ResultsPage {
     }
 
     const viewBtn = this.viewFaresButtons.nth(indexOnPage);
+    const card = viewBtn.locator('xpath=ancestor::div[contains(@class, "rounded-xl")][1]');
+
+    if (expected) {
+      await this.assertCardMatches(card, expected, globalIndex);
+    }
+
     await viewBtn.scrollIntoViewIfNeeded();
     await viewBtn.click();
     await this.page.waitForTimeout(450);
 
     // Find the Select button inside the same flight card
-    const card = viewBtn.locator('xpath=ancestor::div[contains(@class, "rounded-xl")][1]');
     const selectBtn = card.locator('button:text-is("Select")').first();
     await selectBtn.scrollIntoViewIfNeeded();
     await selectBtn.click();
 
-    await this.page.waitForURL('**/flight/passengers/**', { timeout: 30000 });
+    // Select is a client-side route change; on a slow (dev) server the first click can be lost or slow
+    const onPassengers = () => this.page.waitForURL('**/flight/passengers/**', { timeout: 20000 }).then(() => true, () => false);
+    if (!(await onPassengers())) {
+      if (await selectBtn.isVisible().catch(() => false)) {
+        await selectBtn.click().catch(() => {});
+      }
+      await this.page.waitForURL('**/flight/passengers/**', { timeout: 60000 });
+    }
+  }
+
+  /**
+   * Guard against booking the wrong flight: the card at `globalIndex` must show the expected
+   * carrier logo (`pics.avs.io/.../<CODE>@2x.png`) and departure time.
+   */
+  async assertCardMatches(card, expected, globalIndex) {
+    const carrier = String(expected.segments?.[0]?.carrier || String(expected.airlineCode || '').split('/')[0] || '').trim();
+    const depTime = String(expected.departureTime || '').replace(/\s+/g, ' ').trim();
+    if (!carrier && !depTime) {
+      return;
+    }
+
+    const info = await card.evaluate((el) => ({
+      text: el.innerText.replace(/\s+/g, ' '),
+      logos: [...el.querySelectorAll('img')].map((img) => img.getAttribute('src') || ''),
+    }));
+
+    const carrierOk = !carrier || info.logos.some((src) => src.includes(`/${carrier}@`) || src.includes(`/${carrier}.`));
+    const timeOk = !depTime || info.text.includes(depTime);
+    if (!carrierOk || !timeOk) {
+      throw new Error(
+        `Wrong flight card at position #${globalIndex}: expected ${carrier} ${expected.flightNumber || ''} departing ${depTime}, ` +
+          `but the card shows "${info.text.slice(0, 120)}". Stopped before selecting it.`
+      );
+    }
   }
 }
 

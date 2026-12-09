@@ -92,6 +92,17 @@ export default function SettingsTab({
               />
             </div>
             <div className="field">
+              <label>CNIC (for flights inside Pakistan)</label>
+              <input
+                value={paxForm.cnic || ''}
+                onChange={(e) => setPaxForm({ ...paxForm, cnic: e.target.value.replace(/\D/g, '').slice(0, 13) })}
+                placeholder="13 digits, no dashes"
+                inputMode="numeric"
+                pattern="\d{13}"
+                title="CNIC must be exactly 13 digits"
+              />
+            </div>
+            <div className="field">
               <label>Default Title</label>
               <select value={paxForm.title || 'Mr'} onChange={(e) => setPaxForm({ ...paxForm, title: e.target.value })}>
                 <option value="Mr">Mr</option>
@@ -203,6 +214,26 @@ export default function SettingsTab({
               />
               Only test Travelport flights
             </label>
+            <label className="checkbox-inline">
+              <input
+                type="checkbox"
+                checked={Boolean(envForm.piaOnly)}
+                onChange={(e) => setEnvForm({ ...envForm, piaOnly: e.target.checked })}
+              />
+              Only test PIA flights
+            </label>
+            <label className="checkbox-inline">
+              <input
+                type="checkbox"
+                checked={Boolean(envForm.airblueOnly)}
+                onChange={(e) => setEnvForm({ ...envForm, airblueOnly: e.target.checked })}
+              />
+              Only test Airblue flights
+            </label>
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: -4 }}>
+              Tick one or more to test only those flights (for example PIA + Airblue). Leave all unticked to test every
+              provider. Click <strong>Find All Flights</strong> again after changing these.
+            </div>
             <label className="checkbox-inline">
               <input
                 type="checkbox"

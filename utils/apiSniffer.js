@@ -1,3 +1,4 @@
+const { fixMojibake } = require('./textFix');
 /**
  * Parse a Next.js Server Action streamed flight response line such as:
  * `1:{"status":400,"data":{"success":false,...}}`
@@ -33,6 +34,21 @@ function toShortUrl(url, suffix = '') {
  * and Next.js Server Actions (`createTicket`), surfacing errors clearly in reports.
  * @param {import('@playwright/test').Page} page
  */
+/**
+ * True for TripPlanner.pk backend calls: the local `restfull-api` backend, any `/api/` path,
+ * or a dedicated API host such as `https://api.tripplannerpk.com/search/flights`.
+ */
+function isBackendApiUrl(url) {
+  if (url.includes('restfull-api') || url.includes('/api/')) {
+    return true;
+  }
+  try {
+    return new URL(url).hostname.startsWith('api.');
+  } catch {
+    return false;
+  }
+}
+
 function attachApiSniffer(page) {
   const state = {
     searchResponses: [],
@@ -56,7 +72,7 @@ function attachApiSniffer(page) {
       url.includes('/flight/passengers/flight-extra') &&
       (postData.includes('offerId') || postData.includes('form_of_payment'));
 
-    if (!isTicketServerAction && !url.includes('restfull-api') && !url.includes('/api/')) {
+    if (!isTicketServerAction && !isBackendApiUrl(url)) {
       return;
     }
     if (url.includes('/seo/index') || url.includes('/guest/countries')) {
@@ -78,7 +94,7 @@ function attachApiSniffer(page) {
       const actionStatus = json?.status ?? status;
       const payload = json?.data || json || {};
       const ok = actionStatus >= 200 && actionStatus < 400 && payload.success !== false;
-      const message = payload.message || payload.error || (ok ? 'Ticket generated' : rawText.slice(0, 200));
+      const message = fixMojibake(payload.message || payload.error || (ok ? 'Ticket generated' : rawText.slice(0, 200)));
 
       const entry = {
         timestamp: new Date().toISOString(),
@@ -113,7 +129,7 @@ function attachApiSniffer(page) {
     }
 
     const ok = status < 400 && !(json && json.success === false);
-    const message = json?.message || json?.error || (ok ? 'OK' : rawText.slice(0, 200));
+    const message = fixMojibake(json?.message || json?.error || (ok ? 'OK' : rawText.slice(0, 200)));
 
     const entry = {
       timestamp: new Date().toISOString(),

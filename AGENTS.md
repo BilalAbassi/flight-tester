@@ -7,7 +7,7 @@
 
 ## 1. Project Purpose & Runtime Architecture
 
-- **Goal**: Zero-AI-token Playwright E2E test suite + local React/Express dashboard for testing **Travelport GDS international flights** (currently **One-Way, 1 Adult**) on the user's local **TripPlanner.pk** web app.
+- **Goal**: Zero-AI-token Playwright E2E test suite + local React/Express dashboard for testing **Travelport GDS international flights** (**One Way, Round Trip and Multi City**, 1 Adult) on the user's local **TripPlanner.pk** web app.
 - **Target Web App**: `http://localhost:3000` (Next.js frontend, App Router + Server Actions).
 - **Backend REST API**: `http://localhost/umrahfuras.com/restfull-api/` (called by the browser).
 - **Control Dashboard**: `http://localhost:4000` (standalone Express + Vite/React app inside `dashboard/`). Never run the dashboard on `:3000`.
@@ -61,7 +61,10 @@ script/
 │   ├── passengerHelper.js           # Random first name + airline last name generator
 │   ├── reportWriter.js              # Appends CSV/JSON/checkpoint & triggers per-flight + main Excel reports
 │   ├── screenshotHelper.js          # 2-level folders + bottom #__pw_network_panel__ + network-log.json
-│   └── stepTimetable.js             # Live step tracker + retroactive Excel-style step timetable builder
+│   ├── stepTimetable.js             # Live step tracker + retroactive Excel-style step timetable builder
+│   ├── providerFilter.js            # Provider options (Travelport / PIA / Airblue)
+│   ├── textFix.js                   # Repairs garbled characters in live API messages
+│   └── tripHelper.js                # Trip types, per-leg dates (getTripLegs) and route labels (ISB-KHI-ISB)
 │
 ├── data/
 │   ├── collected-flights.js         # module.exports = { flights }
@@ -87,7 +90,7 @@ script/
             ├── OverviewTab.jsx      # Home tab: quick start, KPIs, runner buttons, console, preview
             ├── FlightsTab.jsx       # Saved flights table, filters, checkboxes, Test Flight, Delete
             ├── ResultsTab.jsx       # Results history, PNRs, Screenshot & Network modal, Delete / Delete All
-            ├── RoutesTab.jsx        # Add/toggle/edit/remove routes & dates
+            ├── RoutesTab.jsx        # Add/toggle/edit/remove routes & dates (One Way / Round Trip / Multi City)
             ├── SettingsTab.jsx      # Traveler info, test options checkboxes, cleanup actions
             └── HowItWorksModal.jsx  # Quick Guide modal + live FLOW_STEPS.md viewer
 ```
@@ -103,7 +106,11 @@ script/
 | `searchTimeoutMs` | number | Max wait per search attempt (`60000`) |
 | `searchRetries` | number | Auto-retries when `/search/flights` fails (`3`) |
 | `bookingTimeoutMs` | number | Max wait for booking & ticket actions (`90000`) |
-| `travelportOnly` | boolean | Filters `provider`/`flight_name` containing `"travelport"` |
+| `travelportOnly` | boolean | Test only Travelport flights (provider contains `"travelport"`) |
+| `piaOnly` | boolean | Test only PIA's own flights (provider `"piaAirline"`) |
+| `airblueOnly` | boolean | Test only Airblue flights (provider `"airblue"` / `"airblue_airline"`) |
+
+Provider options combine (e.g. PIA + Airblue); none ticked = every provider. All scenarios call `ResultsPage.extractAllFlights({ providers: selectedProviders(env) })` (`utils/providerFilter.js`). If no flight on a route matches, the list is empty (no fallback to other providers) and the scenario fails with `Expected > 0 flights` after logging `[Providers] Testing only …: 0 of N flights match`.
 | `bookingMode` | `"sample" \| "smart" \| "unique" \| "all"` | `sample`: first `N`; `smart`: 1 per unique airline; `unique`: 1 per unique Airline + Stops; `all`: every flight with checkpoint resume |
 | `maxBookingsPerRoute` | number | Limit in `sample`/`smart`/`unique` (`0` = unlimited in `smart`/`unique`) |
 | `selectSeat` | boolean | Run `SeatMapPage.openAndSelectSeat()` during booking |
@@ -115,10 +122,14 @@ script/
 
 ### `config/routes.json`
 Array of route objects:
-- `id`, `name`, `enabled` (`boolean`), `tripType` (`"oneway"`), `from`, `fromQuery`, `to`, `toQuery`, `departInDays` (number), optional `exactDate` (`"YYYY-MM-DD"`, overrides `departInDays` in `dateHelper.resolveRouteDate`), `adults` (`1`), `children` (`0`), `infants` (`0`).
+- `id`, `name`, `enabled` (`boolean`), `tripType` (`"oneway" | "return" | "multicity"`), `from`, `fromQuery`, `to`, `toQuery`, `departInDays` (number), optional `exactDate` (`"YYYY-MM-DD"`, overrides `departInDays` in `dateHelper.resolveRouteDate`), `adults` (`1`), `children` (`0`), `infants` (`0`).
+- **Round Trip** (`"return"`, site option `Return`, API `type: 1`): `returnAfterDays` (days after the outbound date, default `7`) or `returnExactDate` (`"YYYY-MM-DD"`).
+- **Multi City** (`"multicity"`, site option `Multi City`, API `type: 2`): `legs: [{ from, fromQuery, to, toQuery, departInDays | exactDate }]` with **2 or 3** legs (site limit; `PUT /api/config/routes` rejects others). Keep `from` = first leg's `from` and `to` = last leg's `to`.
+- `utils/tripHelper.js`: `getTripLegs(route, { departureIso, legDates })` resolves every leg's date (each leg on or after the previous one); `routeLabel(route)` gives `ISB-KHI`, `ISB-KHI-ISB` or `ISB-KHI-LHE` and is used for report/route labels in every spec.
 
 ### `config/passenger.json` + Dynamic Naming
-- Base template supplies `email` (`"testingupright@yopmail.com"`), `phone` (`"+923001234567"`), `dob`, `passportNumber`, `passportExpiry`, `country`.
+- Base template supplies `email` (`"testingupright@yopmail.com"`), `phone` (`"+923001234567"`), `dob`, `passportNumber`, `passportExpiry`, `cnic` (13 digits, used on domestic flights), `country`.
+- **Domestic flights** (e.g. ISB-KHI) show a Passport/CNIC selector defaulting to CNIC: `input[placeholder="Enter CNIC"]` (exactly 13 digits) and **no** Passport Expiry Date. `BookingPage.fillPassengerDetails` fills CNIC when that input is visible (fallback test CNIC `3520212345671`), otherwise passport number + expiry.
 - `utils/passengerHelper.js` (`buildFlightPassenger(basePassenger, flight)`) overrides:
   - `firstName` & `title`: random pair from `FIRST_NAMES` (`Mr` or `Ms`).
   - `lastName`: `sanitizeAirlineLastName(flight.airlineName)` — primary carrier before `/`, ASCII letters & spaces only, trimmed to `<= 25` chars on word boundary for Travelport compatibility.
@@ -138,28 +149,39 @@ Array of route objects:
    - Used for Departure Date, Date of Birth, and Passport Expiry Date.
    - Renders in a body portal outside the triggering column. Locate root by finding the `Today` button and walking up until text contains both `Su` and `Today`.
    - Header format: `MMM YYYY` (e.g. `Dec 2026`). Buttons: `button[aria-label="Next year|Previous year|Next month|Previous month"]`.
+   - Multi City legs 2+ have a minimum date and **no `Today` button**: the root falls back to the last visible `MMM YYYY` header button's ancestor containing `Su` and `Sa`.
+   - **Round Trip range picker (`dateHelper.pickRangeDates`)**: trigger `div:has(> p:has-text("ARR")) button` (label `DEP – ARR Date`); body portal `div[class*="z-[10000]"]` with two month calendars (`div.grid.grid-cols-7 button` days, `Next month` buttons). Click departure then return day; the second click closes it.
+3b. **Trip Type & Multi City form (`SearchBarPage`)**:
+   - Trip dropdown: `div:has(> p:text-is("Trip")) button`, options are `li` inside its parent (`One way`, `Return`, `Multi City`). Other hidden `li` elements also read `Return`, so always scope to the parent. The site remembers the last trip type. The first click can land before hydration, so it retries until the list opens.
+   - Multi City: `input[placeholder="Departure Airport"]` / `input[placeholder="Arrival Airport"]` per row (row = ancestor `div` with class `md:grid-cols-3`, holding its own `Departure Date` picker), `+ Add Destination`, `button[title="Remove Segment"]`, submit `button:text-is("Search Flights")`.
+   - Results are **one card per itinerary** with a flat `segments[]` list. `flightsStore.normalizeApiFlights` splits it into legs at each later searched leg's departure code (same as the site's `utils/flightLegs.js`), using the last `/search/flights` request body (`ResultsPage.getSearchedLegs`). Saved flights get `tripType`, `legs[]` (from/to/date/times/stops/flightNumber), `legDates`, `returnDateIso`; `stops` = most stops on any one leg.
 4. **Search Wait & Auto-Retry (`ResultsPage.waitForResults`)**:
    - Do NOT race against `0 Flights Found` — it stays mounted briefly while reloading.
    - Race only `button[aria-label="Toggle fare options"]` visible vs `text=Search Error` visible, and await `POST /search/flights` when clicking `Search` to retry.
 5. **Pagination & Selection (`ResultsPage.selectFlightByIndex`)**:
    - API returns all flights in one response; UI paginates **10 cards per page** (`button:text-is("<page>")`).
-   - Scroll to `button[aria-label="Toggle fare options"]` -> click -> click `button:text-is("Select")` inside ancestor `div[contains(@class, "rounded-xl")]` -> wait for `**/flight/passengers/**`.
+   - The UI renders **every provider** (e.g. Airblue) in API order, so `ResultsPage.extractAllFlights` normalizes the full list before the `travelportOnly` filter: `flight.index` is the card's real page position. Always pass `flight.index` (not the position in a filtered array) plus the `flight` itself to `selectFlightByIndex(index, flight)`, which checks the card's carrier logo (`pics.avs.io/.../<CODE>@2x.png`) and departure time and throws instead of booking a different flight.
+   - Scroll to `button[aria-label="Toggle fare options"]` -> click -> click `button:text-is("Select")` inside ancestor `div[contains(@class, "rounded-xl")]` -> wait for `**/flight/passengers/**` (Select is a client-side `router.push`; on a slow dev server it waits 20s, re-clicks once, then waits up to 60s).
 6. **Checkout Stepper (`BookingPage`)** at `/flight/passengers/flight-extra`:
    - **Title buttons**: Use `page.getByRole('button', { name: /^Mr$/i }).first()` (`:text-is("Mr")` timed out due to sibling SVG).
    - **Submit Booking**: Sometimes needs a retry click if neither `Saving booking...`, `Booking Created Successfully`, nor `Generate Ticket` appears within 4s.
    - **PNR extraction**: Regex `bodyText.match(/PNR:\s*([A-Z0-9]{5,8})/i)` with fallback to `apiSniffer.getRetrieveResponses()`.
    - **Generate Ticket**: Next.js RSC Server Action `POST /flight/passengers/flight-extra` (no REST JSON endpoint). `apiSniffer.js` detects `postData` containing `offerId` or `form_of_payment` and parses streamed `1:{"status":...,"data":...}` lines.
 7. **Seat Map (`SeatMapPage`)**:
-   - Clickable seats are `<div title="Seat 30A: 11,329 PKR" style="cursor: pointer; ...">`, NOT `<button>`.
-   - Loops up to 4 legs (`Confirm & Next Flight` / `Confirm Seats`), exiting via `Back to Options` if unavailable or complete.
+   - Clickable seats are `<button title="Seat 1B: 6,000 PKR">` (not `disabled`); legacy builds used `<div title=... style="cursor: pointer">` (both supported). Unavailable seats' titles end in `Not available` / a restriction reason, so match titles ending in ` PKR`.
+   - Loops up to 8 flights (connections + return / multi city legs): `Confirm & Next Flight →` / last `Save Seat Selection (… PKR)`. A flight with no free seat uses `Skip to Next Flight →` when shown; otherwise exits via `Back to Options`.
+   - Seat-map JSON: `segments[].data.seatMap[]` is cabins → `rows[]` → `seats[]` (`occupation_status`); flat legacy lists are also handled.
+   - Airblue enforces a mandatory seat per leg before `Continue to Review`; if no seat is picked the app re-opens the seat map and Review times out.
 8. **Additional Baggage (`BaggagePage`)**:
-   - Clicks `button:has-text("Additional Baggage")`, chooses first real option inside `div.max-h-[250px] > div` excluding `No selection` (preferring `/BAGGAGE|EXCESS/i`), then clicks `Confirm & Continue` (or `Back to Options`).
+   - Dropdown layout: clicks `button:has-text("Additional Baggage")`, chooses first real option inside `div.max-h-[250px] > div` excluding `No selection` (preferring `/BAGGAGE|EXCESS/i`).
+   - Multi-select card layout (Airblue): clicks the first `<button>` card whose text contains `+<n> KG` (e.g. `10kgs 1 Extra Bag`).
+   - Round Trip / Multi City show one baggage screen per journey: picks an option, clicks `Next Flight` until the last journey, then `Confirm & Continue` (or `Back to Options`) and waits for the Options cards to return. `SelectedBaggage` reads `Flight 1: … | Flight 2: …`.
 
 ---
 
 ## 5. Captured APIs & Known Test-Environment Issues
 
-`utils/apiSniffer.js` captures all calls matching `restfull-api`, `/api/`, or the `createTicket` Server Action (ignoring `/seo/index` and `/guest/countries`):
+`utils/apiSniffer.js` captures all calls matching `restfull-api`, `/api/`, an `api.*` host (e.g. `https://api.tripplannerpk.com/search/flights`, which the local frontend may be configured to call instead of the local backend), or the `createTicket` Server Action (ignoring `/seo/index` and `/guest/countries`):
 - `POST /restfull-api/guest/airports`
 - `POST /restfull-api/search/flights`
 - `POST /restfull-api/customer/booking/services/seat-map`
@@ -186,6 +208,8 @@ Array of route objects:
 - `scenarios/02-booking.spec.js`:
   - Resolves route from `config/routes.json` (fallback to target `origin`/`destination`).
   - Uses target `departureDateIso` if today or future, else falls back to `resolveRouteDate(routeConfig)`.
+  - Target payloads include `provider`: the same flight number can be sold by several providers (e.g. `pia:PK301` and `travelport:PK301`), so every match priority below only considers flights from the target's provider (when given).
+  - Round Trip / Multi City targets also send `tripType`, `legs` and `legDates`: the route is matched by `routeId` or trip type + route label (e.g. `ISB-KHI-ISB`), and `searchFlight(..., { legDates })` reuses the saved leg dates when they are not in the past.
   - Runs a fresh search, extracts `freshFlights`, and calls `ResultsPage.findMatchingFlightIndex(freshFlights, target)` with priority:
     1. `airlineMatches && flightNoMatches && departureTime` (closest price tie-breaker)
     2. `airlineMatches && flightNoMatches`

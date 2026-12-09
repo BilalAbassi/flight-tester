@@ -23,6 +23,76 @@ function formatStatus(status) {
   return status || '-';
 }
 
+// Plain-English summaries for known errors that are account/server settings, not test problems
+const KNOWN_ERRORS = [
+  {
+    match: /INVALID ND LINKAGE|printer is not linked/i,
+    summary: 'Ticket not issued: the ticket printer is not linked on the Travelport account. The booking code (PNR) was still created.',
+    hint: 'Account setting — ask Travelport to link the printer.',
+  },
+  {
+    match: /key must be a string when using hmac/i,
+    summary: 'Booking server error (hmac key). Usually temporary — try again.',
+    hint: 'Server-side issue.',
+  },
+];
+
+const SHORT_LIMIT = 90;
+
+function ErrorNote({ text, failed }) {
+  const [open, setOpen] = useState(false);
+  if (!text) return <span style={{ color: 'var(--muted)' }}>-</span>;
+
+  const known = KNOWN_ERRORS.find((k) => k.match.test(text));
+  const short = known
+    ? known.summary
+    : text.length > SHORT_LIMIT
+      ? `${text.slice(0, SHORT_LIMIT).trimEnd()}…`
+      : text;
+  const hasMore = Boolean(known) || text.length > SHORT_LIMIT;
+
+  return (
+    <div style={{ fontSize: 12, lineHeight: 1.4, color: failed ? 'var(--danger)' : 'var(--text)' }}>
+      <div>{short}</div>
+      {known && <div style={{ color: 'var(--muted)', marginTop: 2 }}>{known.hint}</div>}
+      {hasMore && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          style={{
+            marginTop: 4,
+            padding: 0,
+            border: 0,
+            background: 'none',
+            color: 'var(--primary)',
+            cursor: 'pointer',
+            fontSize: 11.5,
+            fontWeight: 600,
+          }}
+        >
+          {open ? 'Hide details' : 'Show details'}
+        </button>
+      )}
+      {open && (
+        <div
+          style={{
+            marginTop: 4,
+            padding: '6px 8px',
+            borderRadius: 6,
+            background: 'var(--bg)',
+            border: '1px solid var(--border)',
+            color: 'var(--muted)',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+          }}
+        >
+          {text}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function stepStatusBadge(status) {
   if (status === 'PASSED') return 'badge badge-green';
   if (status === 'NOT_AVAILABLE') return 'badge badge-amber';
@@ -300,8 +370,8 @@ export default function ResultsTab({ results, onRefresh, onDeleteEntry, onClearR
                         {r.SelectedBaggage && <span className="badge badge-gray">Bag: {r.SelectedBaggage}</span>}
                       </div>
                     </td>
-                    <td style={{ maxWidth: 240, fontSize: 12, color: r.Status === 'FAILED' ? 'var(--danger)' : 'var(--muted)' }}>
-                      {r.ApiError || '-'}
+                    <td style={{ minWidth: 220, maxWidth: 300 }}>
+                      <ErrorNote text={r.ApiError} failed={r.Status === 'FAILED'} />
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>

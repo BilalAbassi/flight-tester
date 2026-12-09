@@ -10,13 +10,51 @@ const JSON_STORE_PATH = path.join(DATA_DIR, 'collected-flights.json');
  * @param {Array<object>} rawFlights
  * @param {{ routeId: string, origin: string, destination: string, departureDate: string }} context
  */
+/**
+ * Split a flat segment list into trip legs the same way the site does (utils/flightLegs.js there):
+ * a new leg starts at the first later segment departing from the next searched leg's origin.
+ * @param {Array<object>} segments
+ * @param {Array<{ from: string }>} searchLegs
+ */
+function splitIntoLegs(segments, searchLegs) {
+  if (!Array.isArray(searchLegs) || searchLegs.length <= 1) return [segments];
+  const splits = [];
+  let cursor = 1;
+  for (const leg of searchLegs.slice(1)) {
+    const code = String(leg.from || '').toUpperCase();
+    const idx = segments.findIndex((s, i) => i >= cursor && String(s.departure?.location_code || '').toUpperCase() === code);
+    if (idx === -1) break;
+    splits.push(idx);
+    cursor = idx + 1;
+  }
+  const bounds = [0, ...splits, segments.length];
+  const legs = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const part = segments.slice(bounds[i], bounds[i + 1]);
+    if (part.length) legs.push(part);
+  }
+  return legs.length ? legs : [segments];
+}
+
+/**
+ * @param {Array<object>} rawFlights
+ * @param {{ routeId: string, origin: string, destination: string, departureDate: string,
+ *           tripType?: string, routeLabel?: string, searchLegs?: Array<{ from: string, to: string, date: string }> }} context
+ */
 function normalizeApiFlights(rawFlights, context) {
   const collectedAt = new Date().toISOString();
+  const searchLegs = Array.isArray(context.searchLegs) ? context.searchLegs : [];
+  const tripType = context.tripType || 'oneway';
 
   return rawFlights.map((flight, index) => {
     const segments = Array.isArray(flight.segments) ? flight.segments : [];
     const firstSeg = segments[0] || {};
-    const lastSeg = segments[segments.length - 1] || firstSeg;
+    const legSegments = splitIntoLegs(segments, searchLegs);
+    const firstLeg = legSegments[0] || segments;
+    // For a round trip the "destination" is where the first leg ends, not back home
+    const mainLastSeg =
+      tripType === 'return' ? firstLeg[firstLeg.length - 1] || firstSeg : segments[segments.length - 1] || firstSeg;
+    const lastSeg = mainLastSeg;
     const firstOpt = Array.isArray(firstSeg.options) && firstSeg.options[0] ? firstSeg.options[0] : {};
 
     const airlineNames = [...new Set(segments.map((s) => s.airline_name).filter(Boolean))];
@@ -25,9 +63,24 @@ function normalizeApiFlights(rawFlights, context) {
       .map((s) => `${s.carrier || ''}${s.flight_number || ''}`.trim())
       .filter(Boolean);
 
-    const layovers = segments.length > 1
-      ? segments.slice(0, -1).map((s) => s.arrival?.location_code).filter(Boolean)
-      : [];
+    // Connections happen inside a leg only (the gap between legs is not a stop)
+    const layovers = legSegments.flatMap((leg) =>
+      leg.length > 1 ? leg.slice(0, -1).map((s) => s.arrival?.location_code).filter(Boolean) : []
+    );
+    const legs = legSegments.map((leg, li) => {
+      const a = leg[0] || {};
+      const b = leg[leg.length - 1] || a;
+      return {
+        from: a.departure?.location_code || searchLegs[li]?.from || '',
+        to: b.arrival?.location_code || searchLegs[li]?.to || '',
+        date: searchLegs[li]?.date || '',
+        departureDate: a.departure?.date || '',
+        departureTime: a.departure?.time || '',
+        arrivalTime: b.arrival?.time || '',
+        stops: Math.max(0, leg.length - 1),
+        flightNumber: leg.map((s) => `${s.carrier || ''}${s.flight_number || ''}`.trim()).filter(Boolean).join(' -> '),
+      };
+    });
 
     const adultBag = firstOpt.baggage?.Adult || null;
     const baggageSummary = adultBag?.baggage
@@ -37,7 +90,8 @@ function normalizeApiFlights(rawFlights, context) {
     return {
       index,
       routeId: context.routeId,
-      route: `${context.origin}-${context.destination}`,
+      route: context.routeLabel || `${context.origin}-${context.destination}`,
+      tripType,
       origin: firstSeg.departure?.location_code || context.origin,
       destination: lastSeg.arrival?.location_code || context.destination,
       departureDate: firstSeg.departure?.date || context.departureDate,
@@ -49,8 +103,12 @@ function normalizeApiFlights(rawFlights, context) {
       airlineCode: carriers.join('/') || '',
       flightNumbers,
       flightNumber: flightNumbers.join(' -> '),
-      stops: Math.max(0, segments.length - 1),
+      // Most stops on any one leg (a round trip of two non-stop legs is still non-stop)
+      stops: legs.length ? Math.max(...legs.map((l) => l.stops)) : Math.max(0, segments.length - 1),
       layovers,
+      legs,
+      legDates: legs.map((l) => l.date).filter(Boolean),
+      returnDateIso: tripType === 'return' ? (searchLegs[1]?.date || '') : '',
       departureAirport: firstSeg.departure?.location || context.origin,
       departureTime: firstSeg.departure?.time || '',
       arrivalAirport: lastSeg.arrival?.location || context.destination,
@@ -91,6 +149,8 @@ function buildDedupeKey(f) {
     f.arrivalTime,
     f.price,
     f.offerKey || '',
+    // UI-scraped fallback rows have no flight number/offer key: keep each card distinct
+    (!f.flightNumber && !f.offerKey) ? (f.rawText || f.index) : '',
   ].join('|');
 }
 

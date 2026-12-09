@@ -10,6 +10,7 @@
     "day": 15
   },
   "passportNumber": "AB1234567",
+  "cnic": "3520212345671",
   "passportExpiry": {
     "year": 2030,
     "monthShort": "May",

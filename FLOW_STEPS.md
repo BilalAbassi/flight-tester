@@ -4,12 +4,14 @@ Recorded from live inspection and execution against `http://localhost:3000/`.
 
 ---
 
-## 1. End-to-End Flight Flow (1 Adult, One Way)
+## 1. End-to-End Flight Flow (1 Adult; One Way, Round Trip or Multi City)
 
 ### Step 1: Search Bar on Results Page (`http://localhost:3000/flight-search-result`)
 Tests open `http://localhost:3000/flight-search-result` directly and use its search bar (identified by `input[placeholder="Enter Departure Airport"]` and its ancestor container holding `Departure Date` and `Search`):
 
-1. **Trip Type**: Defaults to `One way` (`div:has(> p:text-is("Trip")) button`).
+1. **Trip Type** (`div:has(> p:text-is("Trip")) button`): pick `One way`, `Return` (Round Trip) or `Multi City` from the `li` list inside the button's parent, per the route's `tripType`. The site remembers the last choice.
+   - **Return**: the date box becomes `DEP – ARR Date` (`div:has(> p:has-text("ARR")) button`), a two-month range calendar in a body portal (`div[class*="z-[10000]"]`): click the departure day, then the return day.
+   - **Multi City**: a separate form with one row per flight (2-3 rows): `input[placeholder="Departure Airport"]`, `input[placeholder="Arrival Airport"]`, the row's own `Departure Date` calendar (no `Today` button after the first row), `+ Add Destination`, `button[title="Remove Segment"]`, then `Search Flights`.
 2. **Travelers**: Defaults to `ADT 1, CHD 0, INF 0` (`div:has(> p:text-is("Travelers")) button`).
 3. **Departure Date** (`div:has(> p:text-is("Departure Date")) button`):
    - Opens a custom calendar portal (rendered in `<body>`, anchored by a `Today` button).
@@ -35,6 +37,7 @@ Tests open `http://localhost:3000/flight-search-result` directly and use its sea
 - **Selecting a Flight**:
   - Click `button[aria-label="Toggle fare options"]` (`View Fares`) on the target flight card.
   - Inside the expanded fare grid, click `button:text-is("Select")` -> navigates to `/flight/passengers/flight-extra`.
+- **Round Trip / Multi City results**: request `type` is `1` / `2` with one `segments[]` entry per leg (e.g. `ISB>KHI 2026-12-14`, `KHI>ISB 2026-12-18`). Each card is one whole itinerary (`Departure: …` / `Return: …` rows) and is selected with a single `Select`. Seats and baggage are then chosen per flight (`Confirm & Next Flight →` / `Next Flight`).
 
 ---
 
@@ -50,19 +53,27 @@ The checkout flow uses a 6-stage stepper on the same route:
    - Email: `input[placeholder="Email address"]` → **`testingupright@yopmail.com`**
    - Phone: `input[type="tel"]` (prefixed `+92`, e.g., `+923001234567`)
    - Date of Birth: `button:has-text("Date of Birth")` (uses the same calendar portal)
-   - Passport Number: `input[placeholder="Enter Passport Number"]`
-   - Passport Expiry Date: `button:has-text("Passport Expiry Date")` (uses the same calendar portal)
+   - **International flights**:
+     - Passport Number: `input[placeholder="Enter Passport Number"]`
+     - Passport Expiry Date: `button:has-text("Passport Expiry Date")` (uses the same calendar portal)
+   - **Domestic flights (inside Pakistan, e.g. ISB-KHI)**: no passport needed. A Passport/CNIC selector defaults to CNIC:
+     - CNIC: `input[placeholder="Enter CNIC"]` (exactly 13 digits, from `cnic` in `config/passenger.json`; no expiry date)
    - Country: React-select defaulting to `Pakistan`
    - Click `button:has-text("Continue to Options")`.
 
 2. **Options (`Enhance Your Travel Experience`)**:
    - Contains two optional ancillary cards (enabled in `config/env.json` via `selectSeat` and `selectBaggage`):
      - **Choose Seats** (`POST /restfull-api/customer/booking/services/seat-map`):
-       - Available seats are clickable elements `div[title^="Seat "][style*="cursor: pointer"]` (e.g., `title="Seat 30A: 11,329 PKR"`).
-       - After picking a seat, click `Confirm & Next Flight` / `Confirm Seats` (handles connecting segments or returns via `Back to Options`).
+       - Available seats are `<button title="Seat 1B: 6,000 PKR">` (not disabled; legacy builds used `div[title^="Seat "][style*="cursor: pointer"]`). Taken/restricted seats have titles like `Seat 1A: Not available`.
+       - After picking a seat, click `Confirm & Next Flight →` (connecting legs) or `Save Seat Selection (… PKR)` on the last leg (or returns via `Back to Options`).
+       - **Airblue requires a seat on every leg** before `Continue to Review` is allowed (the app re-opens the seat map with a warning toast otherwise).
+       - Seat-map API shape: `segments[].data.seatMap[]` = cabins → `rows[]` → `seats[]` with `column_id` and `occupation_status` (`available` / `occupied`).
        - For unsupported carriers/fares, shows toast `"Seat selection is not available for this flight."`
      - **Additional Baggage** (`POST /restfull-api/booking/services/ancillary-items`):
-       - Opens `Add Additional Baggage`, clicks `button:has-text("Additional Baggage")`, selects an extra baggage option from `div.max-h-[250px] > div` (skipping `No selection`), and clicks `Confirm & Continue`.
+       - Opens `Add Additional Baggage`. Two layouts:
+         - Dropdown (e.g. Travelport): clicks `button:has-text("Additional Baggage")`, selects an option from `div.max-h-[250px] > div` (skipping `No selection`).
+         - Multi-select cards (e.g. Airblue): `<button>` cards like `10kgs 1 Extra Bag · +10 KG · PKR 4,000` (matched by `+<n> KG`).
+       - Then clicks `Confirm & Continue`.
        - Returns `422 ANCILLARIES ARE NOT AVAILABLE FOR THE REQUESTED FLIGHT DATA` when the airline doesn't expose paid baggage ancillaries.
    - Click `button:has-text("Continue to Review")` to proceed.
 

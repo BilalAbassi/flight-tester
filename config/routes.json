@@ -2,7 +2,7 @@
   {
     "id": "isb-dxb",
     "name": "Islamabad to Dubai (One Way, 1 Adult)",
-    "enabled": true,
+    "enabled": false,
     "tripType": "oneway",
     "from": "ISB",
     "fromQuery": "Islamabad",
@@ -54,5 +54,34 @@
     "adults": 1,
     "children": 0,
     "infants": 0
+  },
+  {
+    "id": "isb-khi-1468",
+    "name": "Islamabad to karachi (One Way, 1 Adult)",
+    "enabled": false,
+    "tripType": "oneway",
+    "from": "ISB",
+    "fromQuery": "Islamabad",
+    "to": "KHI",
+    "toQuery": "karachi",
+    "departInDays": 5,
+    "adults": 1,
+    "children": 0,
+    "infants": 0
+  },
+  {
+    "enabled": true,
+    "tripType": "return",
+    "adults": 1,
+    "children": 0,
+    "infants": 0,
+    "id": "isb-dxb-rt-5506",
+    "name": "Islamabad to Dubai (Round Trip, 1 Adult)",
+    "from": "ISB",
+    "fromQuery": "Islamabad",
+    "to": "DXB",
+    "toQuery": "Dubai",
+    "departInDays": 25,
+    "returnAfterDays": 7
   }
 ]

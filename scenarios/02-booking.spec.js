@@ -1,6 +1,8 @@
 const fs = require('fs');
 const { test, expect } = require('@playwright/test');
 const env = require('../config/env.json');
+const { selectedProviders } = require('../utils/providerFilter');
+const { routeLabel, tripTypeLabel, normalizeTripType } = require('../utils/tripHelper');
 const routes = require('../config/routes.json');
 const passenger = require('../config/passenger.json');
 const { resolveRouteDate, parseIsoDate, getFutureDate } = require('../utils/dateHelper');
@@ -36,17 +38,27 @@ function resolveTargetRouteAndDate(target) {
     destination = destination || String(d || '').trim().toUpperCase();
   }
 
+  const tripType = normalizeTripType(target.tripType);
   const configured =
     routes.find((r) => target.routeId && r.id === target.routeId) ||
-    routes.find((r) => r.from === origin && r.to === destination);
+    routes.find((r) => normalizeTripType(r.tripType) === tripType && target.route && routeLabel(r) === target.route) ||
+    (tripType === 'oneway'
+      ? routes.find((r) => normalizeTripType(r.tripType) === 'oneway' && r.from === origin && r.to === destination)
+      : null);
 
+  // No matching route in routes.json: rebuild one from the saved flight
+  const savedLegs = Array.isArray(target.legs) ? target.legs.filter((l) => l && l.from && l.to) : [];
   const routeConfig = configured || {
     id: target.routeId || `${origin}-${destination}`.toLowerCase(),
+    tripType,
     from: origin,
     to: destination,
     fromQuery: origin,
     toQuery: destination,
     departInDays: 25,
+    ...(tripType === 'multicity'
+      ? { legs: savedLegs.map((l, i) => ({ from: l.from, fromQuery: l.from, to: l.to, toQuery: l.to, departInDays: 25 + i * 5 })) }
+      : {}),
   };
 
   const todayIso = getFutureDate(0).iso;
@@ -88,7 +100,7 @@ async function runSingleFlightBooking({
   const shots = createFlightScreenshotter(page, {
     prefix: 'booking',
     flight,
-    route: `${route.from}-${route.to}`,
+    route: routeLabel(route),
     departureDate: dateInfo.iso,
     apiSniffer,
   });
@@ -111,12 +123,12 @@ async function runSingleFlightBooking({
     tracker.addStep({
       step: 'Flight Search',
       status: 'PASSED',
-      detail: `${route.from}-${route.to} · ${dateInfo.iso}`,
+      detail: `${routeLabel(route)} · ${dateInfo.iso}`,
       screenshot: searchShot,
     });
 
     activeStep = tracker.startStep('Select Flight');
-    await resultsPage.selectFlightByIndex(flightIdx);
+    await resultsPage.selectFlightByIndex(Number.isInteger(flight.index) ? flight.index : flightIdx, flight);
     activeStep.done({
       status: 'PASSED',
       detail: `${flight.airlineName} ${flight.flightNumber} · ${flight.currency} ${flight.price}`,
@@ -308,7 +320,7 @@ async function runSingleFlightBooking({
 
   await recordOutcome({
     scenario: '02-booking',
-    route: `${route.from}-${route.to}`,
+    route: routeLabel(route),
     departureDate: dateInfo.iso,
     provider: flight.provider,
     airline: flight.airlineName,
@@ -359,11 +371,11 @@ if (targetedFlights.length > 0) {
       for (let i = 0; i < targetedFlights.length; i++) {
         const target = targetedFlights[i];
         const { routeConfig, dateInfo } = resolveTargetRouteAndDate(target);
-        const label = `${target.airlineName || target.airlineCode || 'Airline'} ${target.flightNumber || ''} (${routeConfig.from}-${routeConfig.to} on ${dateInfo.iso})`;
+        const label = `${target.airlineName || target.airlineCode || 'Airline'} ${target.flightNumber || ''} (${routeLabel(routeConfig)} on ${dateInfo.iso})`;
         console.log(`\n[Targeted ${i + 1}/${targetedFlights.length}] Searching fresh keys for: ${label}`);
 
         apiSniffer.clear();
-        await searchBar.searchFlight(routeConfig, dateInfo, env.baseUrl);
+        await searchBar.searchFlight(routeConfig, dateInfo, env.baseUrl, { legDates: target.legDates || [] });
         const waitOutcome = await resultsPage.waitForResults({
           timeoutMs: env.searchTimeoutMs,
           maxRetries: env.searchRetries,
@@ -373,7 +385,7 @@ if (targetedFlights.length > 0) {
           const shots = createFlightScreenshotter(page, {
             prefix: 'booking',
             flight: target,
-            route: `${routeConfig.from}-${routeConfig.to}`,
+            route: routeLabel(routeConfig),
             departureDate: dateInfo.iso,
             apiSniffer,
           });
@@ -383,7 +395,7 @@ if (targetedFlights.length > 0) {
           const errMsg = errs || `Search failed: ${waitOutcome.reason}`;
           await recordOutcome({
             scenario: '02-booking',
-            route: `${routeConfig.from}-${routeConfig.to}`,
+            route: routeLabel(routeConfig),
             departureDate: dateInfo.iso,
             provider: 'travelport',
             airline: target.airlineName || target.airlineCode || '',
@@ -402,7 +414,7 @@ if (targetedFlights.length > 0) {
                 time: new Date().toISOString(),
                 durationSec: '',
                 status: 'FAILED',
-                detail: `${routeConfig.from}-${routeConfig.to} · ${dateInfo.iso}`,
+                detail: `${routeLabel(routeConfig)} · ${dateInfo.iso}`,
                 error: errMsg,
                 screenshot: failShot ? require('path').basename(failShot) : '',
               },
@@ -417,7 +429,7 @@ if (targetedFlights.length > 0) {
           routeConfig,
           dateInfo,
           apiSniffer,
-          travelportOnly: env.travelportOnly,
+          providers: selectedProviders(env),
         });
 
         const match = resultsPage.findMatchingFlightIndex(freshFlights, target);
@@ -425,7 +437,7 @@ if (targetedFlights.length > 0) {
           const shots = createFlightScreenshotter(page, {
             prefix: 'booking',
             flight: target,
-            route: `${routeConfig.from}-${routeConfig.to}`,
+            route: routeLabel(routeConfig),
             departureDate: dateInfo.iso,
             apiSniffer,
           });
@@ -434,7 +446,7 @@ if (targetedFlights.length > 0) {
           const nfErr = `Flight ${target.airlineName || ''} ${target.flightNumber || ''} not found in fresh search results (${freshFlights.length} flights returned).`;
           await recordOutcome({
             scenario: '02-booking',
-            route: `${routeConfig.from}-${routeConfig.to}`,
+            route: routeLabel(routeConfig),
             departureDate: dateInfo.iso,
             provider: 'travelport',
             airline: target.airlineName || target.airlineCode || '',
@@ -453,7 +465,7 @@ if (targetedFlights.length > 0) {
                 time: new Date().toISOString(),
                 durationSec: '',
                 status: 'PASSED',
-                detail: `${routeConfig.from}-${routeConfig.to} · ${dateInfo.iso} (${freshFlights.length} flights returned)`,
+                detail: `${routeLabel(routeConfig)} · ${dateInfo.iso} (${freshFlights.length} flights returned)`,
                 error: '',
                 screenshot: '',
               },
@@ -504,7 +516,7 @@ if (targetedFlights.length > 0) {
 
   test.describe('02 - End-to-End Flight Booking (1 Adult, One Way)', () => {
     for (const route of enabledRoutes) {
-      test(`book flight on ${route.from} -> ${route.to}`, async ({ page }) => {
+      test(`book flight on ${routeLabel(route)} (${tripTypeLabel(route)})`, async ({ page }) => {
         const apiSniffer = attachApiSniffer(page);
         const searchBar = new SearchBarPage(page);
         const resultsPage = new ResultsPage(page);
@@ -525,7 +537,7 @@ if (targetedFlights.length > 0) {
           routeConfig: route,
           dateInfo,
           apiSniffer,
-          travelportOnly: env.travelportOnly,
+          providers: selectedProviders(env),
         });
         expect(routeFlights.length).toBeGreaterThan(0);
         saveFlights(routeFlights, { merge: true });
@@ -544,7 +556,7 @@ if (targetedFlights.length > 0) {
 
         test.setTimeout(Math.max(180_000, (indices.length + 1) * 180_000));
         console.log(
-          `[Booking] Mode="${effectiveBookingMode}" selected ${indices.length} of ${routeFlights.length} flights on ${route.from}-${route.to}`
+          `[Booking] Mode="${effectiveBookingMode}" selected ${indices.length} of ${routeFlights.length} flights on ${routeLabel(route)}`
         );
 
         const checkpoint = loadCheckpoint();
@@ -575,7 +587,7 @@ if (targetedFlights.length > 0) {
               routeConfig: route,
               dateInfo,
               apiSniffer,
-              travelportOnly: env.travelportOnly,
+              providers: selectedProviders(env),
             });
             let reMatch = resultsPage.findMatchingFlightIndex(freshFlights, flight);
             if (!reMatch && effectiveBookingMode === 'unique') {

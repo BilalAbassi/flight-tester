@@ -1,5 +1,8 @@
 const { pickCalendarDate } = require('../utils/dateHelper');
 
+// Used for domestic flights when config/passenger.json has no "cnic" (must be exactly 13 digits)
+const DEFAULT_TEST_CNIC = '3520212345671';
+
 class BookingPage {
   /**
    * Handles the 5-step checkout flow at `/flight/passengers/flight-extra`:
@@ -13,6 +16,7 @@ class BookingPage {
     this.emailInput = page.locator('input[placeholder="Email address"]');
     this.phoneInput = page.locator('input[type="tel"]').first();
     this.passportInput = page.locator('input[placeholder="Enter Passport Number"]');
+    this.cnicInput = page.locator('input[placeholder="Enter CNIC"]');
     this.dobButton = page.locator('button:has-text("Date of Birth")').first();
     this.expiryButton = page.locator('button:has-text("Passport Expiry Date")').first();
 
@@ -39,6 +43,21 @@ class BookingPage {
     await this.phoneInput.fill(passenger.phone);
 
     await pickCalendarDate(this.page, this.dobButton, passenger.dob);
+
+    // Domestic flights (e.g. ISB-KHI) show a Passport/CNIC selector that defaults to CNIC
+    // ("Enter CNIC", exactly 13 digits) and no Passport Expiry Date. International flights
+    // show only "Enter Passport Number" + expiry.
+    await Promise.race([
+      this.passportInput.waitFor({ state: 'visible', timeout: 10000 }),
+      this.cnicInput.waitFor({ state: 'visible', timeout: 10000 }),
+    ]).catch(() => {});
+
+    if (await this.cnicInput.isVisible().catch(() => false)) {
+      const cnic = String(passenger.cnic || DEFAULT_TEST_CNIC).replace(/\D/g, '').slice(0, 13);
+      await this.cnicInput.fill(cnic);
+      return;
+    }
+
     await this.passportInput.fill(passenger.passportNumber);
     await pickCalendarDate(this.page, this.expiryButton, passenger.passportExpiry);
   }

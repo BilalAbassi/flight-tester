@@ -1,3 +1,4 @@
+const { fixMojibake } = require('./textFix');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -122,7 +123,7 @@ async function recordOutcome(row) {
     SelectedBaggage: row.selectedBaggage || '',
     PassengerName: row.passengerName || '',
     Email: row.email || '',
-    ApiError: row.apiError || '',
+    ApiError: fixMojibake(row.apiError || ''),
     ScreenshotPath: row.screenshotPath || '',
   };
 

@@ -1,5 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const env = require('../config/env.json');
+const { selectedProviders } = require('../utils/providerFilter');
+const { routeLabel, tripTypeLabel } = require('../utils/tripHelper');
 const routes = require('../config/routes.json');
 const passenger = require('../config/passenger.json');
 const { resolveRouteDate } = require('../utils/dateHelper');
@@ -17,7 +19,7 @@ const enabledRoutes = routes.filter((r) => r.enabled);
 
 test.describe('03 - Seat Map Selection', () => {
   for (const route of enabledRoutes) {
-    test(`select seat from seat map on ${route.from} -> ${route.to}`, async ({ page }) => {
+    test(`select seat from seat map on ${routeLabel(route)} (${tripTypeLabel(route)})`, async ({ page }) => {
       const apiSniffer = attachApiSniffer(page);
       const searchBar = new SearchBarPage(page);
       const resultsPage = new ResultsPage(page);
@@ -37,7 +39,7 @@ test.describe('03 - Seat Map Selection', () => {
         routeConfig: route,
         dateInfo,
         apiSniffer,
-        travelportOnly: env.travelportOnly,
+        providers: selectedProviders(env),
       });
       expect(flights.length).toBeGreaterThan(0);
 
@@ -65,16 +67,16 @@ test.describe('03 - Seat Map Selection', () => {
         const shots = createFlightScreenshotter(page, {
           prefix: 'seatmap',
           flight,
-          route: `${route.from}-${route.to}`,
+          route: routeLabel(route),
           departureDate: dateInfo.iso,
           apiSniffer,
         });
 
         const tracker = createStepTracker();
-        tracker.addStep({ step: 'Flight Search', status: 'PASSED', detail: `${route.from}-${route.to} · ${dateInfo.iso}` });
+        tracker.addStep({ step: 'Flight Search', status: 'PASSED', detail: `${routeLabel(route)} · ${dateInfo.iso}` });
 
         const sSel = tracker.startStep('Select Flight');
-        await resultsPage.selectFlightByIndex(idx);
+        await resultsPage.selectFlightByIndex(Number.isInteger(flight.index) ? flight.index : idx, flight);
         sSel.done({ status: 'PASSED', detail: `${flight.airlineName} ${flight.flightNumber}` });
 
         const sPax = tracker.startStep('Passenger Details');
@@ -104,13 +106,13 @@ test.describe('03 - Seat Map Selection', () => {
           error: seatRes.available ? '' : seatRes.message,
           screenshot: seatShot,
         });
-        console.log(`[SeatMap] ${route.from}-${route.to} ${flight.airlineName} (${flight.flightNumber}):`, seatRes);
+        console.log(`[SeatMap] ${routeLabel(route)} ${flight.airlineName} (${flight.flightNumber}):`, seatRes);
 
         shots.saveNetworkLog();
 
         await recordOutcome({
           scenario: '03-seatmap',
-          route: `${route.from}-${route.to}`,
+          route: routeLabel(route),
           departureDate: dateInfo.iso,
           provider: flight.provider,
           airline: flight.airlineName,

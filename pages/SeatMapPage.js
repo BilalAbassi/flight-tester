@@ -34,8 +34,15 @@ class SeatMapPage {
     const seatmapResponses = apiSniffer.getSeatmapResponses();
     const latest = seatmapResponses[seatmapResponses.length - 1];
     const segments = Array.isArray(latest?.json?.segments) ? latest.json.segments : [];
-    const allSeats = segments.flatMap((seg) => seg?.data?.seatMap || []);
-    const availableSeatsList = allSeats.filter((s) => s.available === true);
+    // seatMap is either a flat seat list (legacy) or cabins -> rows[] -> seats[]
+    const allSeats = segments
+      .flatMap((seg) => seg?.data?.seatMap || [])
+      .flatMap((entry) =>
+        Array.isArray(entry?.rows) ? entry.rows.flatMap((row) => (Array.isArray(row?.seats) ? row.seats : [])) : [entry]
+      );
+    const availableSeatsList = allSeats.filter(
+      (s) => s.available === true || /^(available|f|free)$/i.test(String(s.occupation_status || ''))
+    );
 
     if (typeof onLoaded === 'function') {
       await onLoaded();
@@ -45,13 +52,30 @@ class SeatMapPage {
     const isToastUnavailable = await unavailableToast.isVisible().catch(() => false);
 
     if (!isToastUnavailable) {
-      // Loop up to 4 legs (outbound / connecting segments)
-      for (let leg = 0; leg < 4; leg++) {
+      // Loop over every flight (segment) of the trip: connections, return and multi city legs (up to 8)
+      const skipBtn = this.page.locator('button:has-text("Skip to Next Flight")').first();
+      const trySkip = async () => {
+        if (await skipBtn.isVisible().catch(() => false)) {
+          await skipBtn.click();
+          await this.page.waitForTimeout(1200);
+          return true;
+        }
+        return false;
+      };
+      for (let leg = 0; leg < 8; leg++) {
         const segUnavailable = await unavailableCard.isVisible().catch(() => false);
-        if (segUnavailable) break;
+        if (segUnavailable) {
+          if (await trySkip()) continue;
+          break;
+        }
 
-        const seatDiv = this.page.locator('div[title^="Seat "][style*="cursor: pointer"]').first();
+        // Free seats: <button title="Seat 1B: 6,000 PKR"> (current) or legacy <div title=... cursor: pointer>.
+        // Taken/restricted seats have titles like "Seat 1A: Not available" and are excluded.
+        const seatDiv = this.page
+          .locator('button[title^="Seat "][title$=" PKR"]:not([disabled]), div[title^="Seat "][title$=" PKR"][style*="cursor: pointer"]')
+          .first();
         if (!(await seatDiv.isVisible().catch(() => false))) {
+          if (await trySkip()) continue;
           break;
         }
 
@@ -64,17 +88,24 @@ class SeatMapPage {
         await this.page.waitForTimeout(600);
         selectedSeats.push(seatCode);
 
-        if (leg === 0 && typeof onSelected === 'function') {
+        if (selectedSeats.length === 1 && typeof onSelected === 'function') {
           await onSelected();
         }
 
         const confirmBtn = this.page
-          .locator('button:has-text("Confirm & Next Flight"), button:has-text("Confirm Seats"), button:has-text("Confirm"), button:has-text("Save")')
+          .locator(
+            'button:has-text("Confirm & Next Flight"), button:has-text("Save Seat Selection"), button:has-text("Save Confirmed Seats"), button:has-text("Confirm Seats")'
+          )
           .first();
 
         if (await confirmBtn.isVisible().catch(() => false)) {
           await confirmBtn.scrollIntoViewIfNeeded();
           await confirmBtn.click();
+          // Saving may call the seat API ("Processing..."); wait until we are back on Options or the next leg
+          await Promise.race([
+            this.chooseSeatsCard.waitFor({ state: 'visible', timeout: timeoutMs }),
+            this.page.locator('button:has-text("Processing...")').waitFor({ state: 'hidden', timeout: timeoutMs }),
+          ]).catch(() => {});
           await this.page.waitForTimeout(1500);
           // If confirmation returned directly to Options main screen, stop looping
           if (await this.chooseSeatsCard.isVisible().catch(() => false)) {
